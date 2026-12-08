@@ -1,0 +1,271 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dia Architecture</title>
+<meta name="claude:search" content="An architecture case study of Dia, a private multi-device voice assistant: an encrypted server, model routing between an open model and Claude, sandboxed coding agents and a self-deploy pipeline with automatic rollback. Reads like an engineering design review with a system diagram, pipeline strips and a threat table.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE work: an engineering design review shown to hiring managers
+   IDEA a control-room panel: one large system schematic, readouts in strips
+   PICTURE the system diagram: devices, encrypted server, models, sandboxed job + proxy
+   COLOUR white / night #16191c ground, steel panels, black ink, alarm red for trust boundaries
+   TYPE Inter Tight 700 display + Inter text
+   LAYOUT title and finding across the top, schematic full width beneath; strips and tables below */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#16191c);--ink:light-dark(#0b0c0d,#eef1f3);--mute:light-dark(#4a5258,#a9b2b9);--panel:light-dark(#d5dbe0,#23292e);--panel2:light-dark(#eef1f3,#1d2226);--rule:light-dark(#b9c2c9,#3a434a);--red:light-dark(#d81f14,#ff5a4a)}
+:root[data-theme=light]{color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+.band{padding-block:clamp(28px,4vw,56px);padding-left:max(5vw,16px);padding-right:max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+h1,h2,h3{font-family:"Inter Tight",Inter,sans-serif;letter-spacing:-.02em;line-height:1.05;margin:0;text-wrap:balance}
+h1{font-size:clamp(34px,5vw,52px)}
+h2{font-size:clamp(24px,3vw,32px);margin-bottom:14px}
+h3{font-size:19px;margin-bottom:6px}
+p{margin:0 0 12px;max-width:70ch}
+a{color:inherit}
+.lead{font-size:18px;color:var(--ink);max-width:62ch;margin-top:14px}
+.by{color:var(--mute);font-size:15px;margin-top:10px}
+.head{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:32px;align-items:end}
+.figs{display:grid;grid-template-columns:repeat(auto-fit,minmax(9em,1fr));gap:1px;background:var(--rule);border:1px solid var(--rule)}
+.figs div{background:var(--bg);padding:12px 14px}
+.figs b{display:block;font:700 clamp(24px,3vw,30px)/1.1 "Inter Tight",sans-serif;white-space:nowrap}
+.figs span{font-size:13px;color:var(--mute)}
+.panel{background:var(--panel)}
+.scroll{overflow-x:auto}
+figure{margin:0}
+.sch{display:block;width:100%;min-width:760px;height:auto;color:var(--ink)}
+figcaption{font-size:14px;color:var(--mute);margin-top:10px;max-width:80ch}
+.toc{display:flex;flex-wrap:wrap;gap:6px 18px;font-size:15px;margin-top:18px}
+.toc a{text-decoration:none;border-bottom:1px solid var(--rule)}
+.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:32px}
+ul.plain{margin:0 0 12px;padding-left:20px}
+ul.plain li{margin-bottom:6px}
+.strip{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:0;border:1px solid var(--rule)}
+.strip>div{padding:14px;border-right:1px solid var(--rule);position:relative;background:var(--panel2)}
+.strip>div:last-child{border-right:0}
+.strip b{display:block;font:600 16px/1.2 "Inter Tight",sans-serif;margin-bottom:6px}
+.strip small{display:block;font-size:13px;color:var(--mute);line-height:1.4}
+.strip em{font-style:normal;color:var(--red);font-weight:600}
+.bars{margin-top:18px}
+.bar{display:grid;grid-template-columns:11em minmax(0,1fr) 5.5em;gap:10px;align-items:center;margin-bottom:8px;font-size:14px}
+.bar i{display:block;height:18px;background:var(--ink)}
+.bar i.hot{background:var(--red)}
+.bar span:last-child{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+.meter{height:12px;background:var(--panel2);border:1px solid var(--rule);position:relative;margin:10px 0 4px}
+.meter i{position:absolute;inset:0 70% 0 0;background:var(--red)}
+.meter+small{font-size:13px;color:var(--mute)}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{text-align:left;vertical-align:top;padding:10px 12px;border-bottom:1px solid var(--rule)}
+th{font-weight:600;font-size:14px;color:var(--mute)}
+td:first-child{font-weight:600;width:30%}
+ol.steps{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(10.5em,1fr));gap:8px;counter-reset:s}
+ol.steps li{counter-increment:s;background:var(--panel2);border:1px solid var(--rule);padding:12px;font-size:14px;line-height:1.4}
+ol.steps li::before{content:counter(s);display:block;font:700 22px/1 "Inter Tight",sans-serif;margin-bottom:6px}
+ol.steps li.rb{border-color:var(--red)}
+ol.steps li.rb::before{color:var(--red)}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chips span{border:1px solid var(--rule);padding:4px 10px;font-size:14px;background:var(--bg)}
+footer{font-size:14px;color:var(--mute)}
+@media(max-width:860px){.head,.two{grid-template-columns:minmax(0,1fr)}.strip{grid-template-columns:minmax(0,1fr)}.strip>div{border-right:0;border-bottom:1px solid var(--rule)}.strip>div:last-child{border-bottom:0}}
+@media(max-width:600px){table{font-size:13px}th,td{padding:8px 4px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{border:0;padding:3px 0;width:auto}.bar{grid-template-columns:7.5em minmax(0,1fr) 4.5em}}
+</style>
+</head>
+<body>
+
+<header class="band">
+ <div class="wrap">
+  <div class="head">
+   <div>
+    <h1>Dia: a private voice assistant that routes between models and never holds your data in the clear</h1>
+    <p class="lead">One assistant across laptop, Android and iPhone, backed by an encrypted server. Everyday questions go to an open model on a zero-retention host, hard ones to Claude, and coding agents run in locked containers whose only way out is a metered proxy.</p>
+    <p class="by">Architecture case study by <a href="https://www.linkedin.com/in/devendra-pandya">Devendra Pandya</a>, personal project, Nov–Dec 2026. Source is private; this page describes the design.</p>
+   </div>
+   <div class="figs" aria-label="Key figures">
+    <div><b>~34k</b><span>lines: Python, Kotlin, web</span></div>
+    <div><b>404</b><span>automated tests</span></div>
+    <div><b>22 PRs</b><span>in 2 weeks</span></div>
+    <div><b>38×</b><span>less CPU for background talk</span></div>
+   </div>
+  </div>
+  <nav class="toc scroll" aria-label="Sections"><a href="#system">System</a><a href="#routing">Model routing</a><a href="#voice">Voice</a><a href="#security">Security</a><a href="#deploy">Self-deploy</a><a href="#memory">Memory</a><a href="#stack">Stack</a></nav>
+ </div>
+</header>
+
+<section class="band panel" id="system">
+ <div class="wrap">
+  <h2>The system: three clients, one encrypted server, two models, a sealed job box</h2>
+  <figure>
+   <div class="scroll">
+   <svg class="sch" viewBox="0 0 1000 500" role="img" aria-label="Laptop, Android and iPhone clients talk to one server over pinned TLS. The server's brain routes everyday questions to an open model and hard ones to Claude. Coding jobs run in a separate container whose only exit is an egress proxy.">
+    <defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker></defs>
+    <g font-family="Inter,sans-serif" font-size="13" fill="currentColor">
+     <text x="20" y="40" font-weight="600" font-size="14">Clients</text>
+     <g fill="none" stroke="currentColor" stroke-width="1.5">
+      <rect x="20" y="56" width="200" height="92" fill="var(--bg)"/>
+      <rect x="20" y="176" width="200" height="92" fill="var(--bg)"/>
+      <rect x="20" y="296" width="200" height="92" fill="var(--bg)"/>
+     </g>
+     <text x="34" y="82" font-weight="600">Windows laptop</text><text x="34" y="104">wake word, local Whisper</text><text x="34" y="124">HUD, desktop agent</text>
+     <text x="34" y="202" font-weight="600">Android app</text><text x="34" y="224">on-device wake word</text><text x="34" y="244">fingerprint approval cards</text>
+     <text x="34" y="322" font-weight="600">iPhone / iPad web app</text><text x="34" y="344">chat, alerts, read-only</text><text x="34" y="364">strict content policy</text>
+
+     <rect x="300" y="30" width="360" height="450" fill="none" stroke="var(--red)" stroke-width="2.5"/>
+     <text x="316" y="54" font-weight="600" font-size="14">Server: Docker, read-only, non-root</text>
+     <g fill="var(--bg)" stroke="currentColor" stroke-width="1.5">
+      <rect x="320" y="72" width="320" height="76"/><rect x="320" y="164" width="320" height="62"/><rect x="320" y="242" width="320" height="62"/><rect x="320" y="320" width="320" height="62"/><rect x="320" y="398" width="320" height="62"/>
+     </g>
+     <text x="336" y="98" font-weight="600">Brain + model router</text><text x="336" y="120">~58 tools, loop guard, tool-call repair</text><text x="336" y="138">reader pass for emails and web pages</text>
+     <text x="336" y="190" font-weight="600">Encrypted vault</text><text x="336" y="212">AES-256-GCM per field, HMAC audit chain</text>
+     <text x="336" y="268" font-weight="600">Vector memory</text><text x="336" y="290">multilingual MiniLM, encrypted, in RAM</text>
+     <text x="336" y="346" font-weight="600">Connectors and schedules</text><text x="336" y="368">mail, calendar, contacts, GitHub (read-only)</text>
+     <text x="336" y="424" font-weight="600">Job runner</text><text x="336" y="446">request and result folders, no Docker socket</text>
+
+     <text x="740" y="40" font-weight="600" font-size="14">Models</text>
+     <g fill="var(--bg)" stroke="currentColor" stroke-width="1.5"><rect x="740" y="56" width="240" height="72"/><rect x="740" y="156" width="240" height="72"/></g>
+     <text x="756" y="82" font-weight="600">Open model</text><text x="756" y="104">zero-data-retention hosts only</text>
+     <text x="756" y="182" font-weight="600">Claude Opus</text><text x="756" y="204">hard questions, code, photos</text>
+
+     <rect x="740" y="284" width="240" height="80" fill="var(--bg)" stroke="var(--red)" stroke-width="2.5"/>
+     <text x="756" y="310" font-weight="600">Coding-job container</text><text x="756" y="332">no keys, no vault, no network</text><text x="756" y="352">3 GB, 1.5 CPU, fresh per job</text>
+     <rect x="740" y="404" width="240" height="72" fill="var(--bg)" stroke="currentColor" stroke-width="1.5"/>
+     <text x="756" y="430" font-weight="600">Egress proxy</text><text x="756" y="452">adds key, prices calls, caps spend</text>
+
+     <g stroke="currentColor" stroke-width="1.5" fill="none" marker-end="url(#ar)">
+      <line x1="220" y1="102" x2="318" y2="102"/><line x1="220" y1="222" x2="318" y2="195"/><line x1="220" y1="342" x2="318" y2="352"/>
+      <line x1="640" y1="98" x2="738" y2="88"/><line x1="640" y1="124" x2="738" y2="186"/>
+      <line x1="640" y1="428" x2="738" y2="330"/><line x1="860" y1="364" x2="860" y2="402"/>
+     </g>
+     <text x="230" y="94" font-size="12">pinned TLS</text>
+     <text x="660" y="84" font-size="12">everyday</text><text x="652" y="170" font-size="12">hard, fallback</text>
+     <text x="650" y="398" font-size="12">job request</text><text x="868" y="388" font-size="12">only exit</text>
+    </g>
+   </svg>
+   </div>
+   <figcaption>Red outlines mark trust boundaries. Devices pair by QR code, which carries the server's certificate fingerprint; each device gets its own 256-bit token (only its hash is stored) and can be revoked instantly. The server exposes one HTTPS endpoint.</figcaption>
+  </figure>
+ </div>
+</section>
+
+<section class="band" id="routing">
+ <div class="wrap two">
+  <div>
+   <h2>Model routing: cheap by default, Claude when it matters</h2>
+   <p>Every message goes to an open model unless the router sees a reason to send it to Claude. A question costs about ₹0.1 on the open model against about ₹10 on Claude. On a 29-task benchmark, a full run cost an estimated $0.27 on the open model against $3.77 on Claude.</p>
+   <h3>Claude takes the turn when</h3>
+   <ul class="plain">
+    <li>the message asks for code, analysis or a comparison (English or Hindi cues)</li>
+    <li>it is long (over 700 characters) or asks 3 or more questions</li>
+    <li>the user says "think hard" or "use Claude", or sends a photo</li>
+    <li>the open model is down, returns nothing, or loops on tools; Claude finishes the same turn</li>
+   </ul>
+  </div>
+  <div>
+   <h3>Hardening for open models</h3>
+   <ul class="plain">
+    <li>Tool-call repair: wrong names, broken JSON and wrong types are fixed before execution.</li>
+    <li>Loop guard: the 3rd identical call is refused; the turn gives up after 3 failed rounds.</li>
+    <li>Tool search trims about 58 tools to a core set, so small models choose well.</li>
+   </ul>
+   <h3>It learns where the open model falls short</h3>
+   <p>Per topic (email, calendar, money and so on), if Claude had to take over or the owner said "that's wrong" in 30% or more of recent turns, that topic moves to Claude. It moves back when results improve. Traces keep no message text.</p>
+   <div class="meter" role="img" aria-label="Threshold: 30 percent of at least 5 recent turns"><i></i></div>
+   <small>Threshold: 30% of at least 5 turns within 14 days</small>
+  </div>
+ </div>
+</section>
+
+<section class="band panel" id="voice">
+ <div class="wrap">
+  <h2>Voice: nothing is transcribed until someone says "Dia"</h2>
+  <div class="strip">
+   <div><b>Wake word</b><small>5 MB on-device spotter, about 5% of one CPU core; 5 of 5 caught, 0 false alarms on "India" or "media"</small></div>
+   <div><b>Speech to text</b><small>Whisper runs locally: Hindi, English, Hinglish and about 95 more; 2–3 s a sentence</small></div>
+   <div><b>Voiceprint</b><small>CAM++ separates the owner from others by <em>+0.62</em>, against +0.06 for the first model tried</small></div>
+   <div><b>Trust tier</b><small>Only the owner's verified voice unlocks private data; a locked phone gets calendar and general help only</small></div>
+   <div><b>Nearest device</b><small>Every device that heard "Dia" reports within 0.6 s; the loudest one answers</small></div>
+  </div>
+  <div class="bars" aria-label="CPU seconds spent per 19 seconds of other people talking">
+   <div class="bar"><span>Before wake word</span><i class="hot" style="width:100%"></i><span>111.8 s</span></div>
+   <div class="bar"><span>With wake word</span><i style="width:2.6%"></i><span>2.9 s</span></div>
+  </div>
+  <p style="font-size:14px;color:var(--mute)">CPU seconds spent while 19 seconds of other people talked nearby. Full replies took 3.1 s median and 6.5 s at the 90th percentile over 200 questions.</p>
+ </div>
+</section>
+
+<section class="band" id="security">
+ <div class="wrap">
+  <h2>Security: every risk has a control enforced in code, not in the prompt</h2>
+  <div class="scroll">
+  <table class="stack">
+   <thead><tr><th>Risk</th><th>Control</th></tr></thead>
+   <tbody>
+    <tr><td>Stolen database or disk</td><td>Every field encrypted with AES-256-GCM; only timestamps are plain. The key is wrapped by Windows DPAPI on the laptop and kept on a separate volume on the server. Deleted rows are overwritten.</td></tr>
+    <tr><td>Tampered history</td><td>Every action goes into an HMAC-SHA256 chain; an audit command reports edited, removed or reordered entries.</td></tr>
+    <tr><td>Prompt injection from email or the web</td><td>Tool output is fenced as untrusted data; a tool-less reader summarises emails and pages first; facts are never learned from them.</td></tr>
+    <tr><td>Someone else's voice, or a recording</td><td>Voiceprint check for private data; a locked phone never gets the full tier, because a replay or clone could pass.</td></tr>
+    <tr><td>Agent writes harmful code</td><td>Fresh container per job with no keys, vault, Docker socket or internet; the proxy allows package registries only, blocks pushes and uploads, and stops at the job's budget ($5 default, $20 maximum).</td></tr>
+    <tr><td>Agent changes itself</td><td>New skills, scheduled tasks and code changes wait for a fingerprint-approved card on the owner's phone; code lands only on dia/* branches.</td></tr>
+    <tr><td>Secrets in recordings</td><td>Passwords, OTPs, keys and card numbers are redacted before storage; password managers and banking apps are skipped.</td></tr>
+   </tbody>
+  </table>
+  </div>
+ </div>
+</section>
+
+<section class="band panel" id="deploy">
+ <div class="wrap">
+  <h2>Self-deploy: Dia can ship her own fixes, and rolls back on her own</h2>
+  <ol class="steps">
+   <li>Owner approves the full diff on the phone</li>
+   <li>Tests run in CI on the pull request</li>
+   <li>Squash-merge to main</li>
+   <li>Host refuses if the server's code doesn't match main</li>
+   <li>Smoke test in a container with no network</li>
+   <li>Backup, then restart</li>
+   <li class="rb">Live code hash checked; automatic rollback on mismatch</li>
+  </ol>
+  <figcaption>Only the application package can change this way; changes to deploy files, the Dockerfile or compose only open a pull request. In one overnight run, seven pull requests shipped through this pipeline with no rollback needed.</figcaption>
+ </div>
+</section>
+
+<section class="band" id="memory">
+ <div class="wrap two">
+  <div>
+   <h2>Memory that learns, with the owner in charge</h2>
+   <ul class="plain">
+    <li>Facts are drawn only from the owner's own words, every few turns, and never from guests, emails or web pages.</li>
+    <li>A short profile (under 900 characters) is always in context.</li>
+    <li>Skills (how-tos Dia writes for herself) go live only after phone approval and are archived, never deleted, after 60 days unused.</li>
+    <li>Recall by meaning works across languages: a Hindi question finds an English fact.</li>
+   </ul>
+  </div>
+  <div>
+   <h2>Held back on purpose</h2>
+   <p>Real-time streaming voice with interruption was designed but not shipped. It needs tuning on real recordings in Hindi and Hinglish first; shipped untested, it could cut the owner off or never answer.</p>
+   <p>One conversation follows the owner across devices: start on the phone, carry on at the laptop.</p>
+  </div>
+ </div>
+</section>
+
+<section class="band panel" id="stack">
+ <div class="wrap">
+  <h2>Stack</h2>
+  <div class="chips">
+   <span>Python 3.12</span><span>Docker Compose</span><span>SQLite</span><span>AES-GCM (cryptography)</span><span>Windows DPAPI</span><span>Claude API + Agent SDK</span><span>OpenAI-compatible open models</span><span>MCP client</span><span>Whisper</span><span>sherpa-onnx</span><span>CAM++</span><span>fastembed MiniLM</span><span>SearXNG</span><span>Kotlin, Android keystore, biometrics</span><span>PWA</span><span>pywebview</span><span>GitHub Actions + pytest</span>
+  </div>
+ </div>
+</section>
+
+<footer class="band">
+ <div class="wrap">
+  <p>Devendra Pandya: Technical Lead, applied AI and agent systems. <a href="https://www.linkedin.com/in/devendra-pandya">linkedin.com/in/devendra-pandya</a></p>
+ </div>
+</footer>
+
+</body>
+</html>
